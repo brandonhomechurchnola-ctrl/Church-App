@@ -1,0 +1,145 @@
+// Simple React app for worship team scheduling (mobile-first)
+
+import { useState, useEffect } from "react";
+import { db } from "./firebase";
+import {
+  collection,
+  getDocs,
+  addDoc,
+  updateDoc,
+  doc,
+  onSnapshot,
+} from "firebase/firestore";
+
+export default function App() {
+  const [name, setName] = useState("");
+  const [selectedDates, setSelectedDates] = useState([]);
+  const [availability, setAvailability] = useState([]);
+  const [allUsers, setAllUsers] = useState([]);
+  const [mode, setMode] = useState("submit"); // or 'view'
+
+  const sundays = getSundaysInMonth();
+
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, "availability"), (snapshot) => {
+      const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      setAllUsers(data);
+    });
+    return () => unsub();
+  }, []);
+
+  function toggleDate(date) {
+    setSelectedDates((prev) =>
+      prev.includes(date)
+        ? prev.filter((d) => d !== date)
+        : [...prev, date]
+    );
+  }
+
+  async function submitAvailability() {
+    if (!name) return alert("Enter your name");
+    const userDoc = allUsers.find((u) => u.name === name);
+    if (userDoc) {
+      await updateDoc(doc(db, "availability", userDoc.id), {
+        dates: selectedDates,
+      });
+    } else {
+      await addDoc(collection(db, "availability"), {
+        name,
+        dates: selectedDates,
+      });
+    }
+    alert("Submitted!");
+    setSelectedDates([]);
+  }
+
+  return (
+    <div className="p-4 max-w-md mx-auto">
+      <h1 className="text-xl font-bold mb-2 text-center">
+        Worship Team Schedule
+      </h1>
+
+      <div className="flex justify-center gap-2 mb-4">
+        <button
+          className={`px-4 py-2 border rounded ${
+            mode === "submit" ? "bg-blue-500 text-white" : ""
+          }`}
+          onClick={() => setMode("submit")}
+        >
+          Submit
+        </button>
+        <button
+          className={`px-4 py-2 border rounded ${
+            mode === "view" ? "bg-blue-500 text-white" : ""
+          }`}
+          onClick={() => setMode("view")}
+        >
+          View
+        </button>
+      </div>
+
+      {mode === "submit" ? (
+        <>
+          <input
+            className="w-full border p-2 mb-4"
+            placeholder="Your Name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            {sundays.map((d) => (
+              <button
+                key={d}
+                className={`p-2 border rounded ${
+                  selectedDates.includes(d)
+                    ? "bg-green-500 text-white"
+                    : "bg-white"
+                }`}
+                onClick={() => toggleDate(d)}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+          <button
+            className="mt-4 w-full bg-blue-600 text-white py-2 rounded"
+            onClick={submitAvailability}
+          >
+            Submit Availability
+          </button>
+        </>
+      ) : (
+        <div className="space-y-4">
+          {sundays.map((sunday) => (
+            <div key={sunday} className="border p-2 rounded">
+              <strong>{sunday}</strong>
+              <ul className="list-disc list-inside">
+                {allUsers
+                  .filter((u) => u.dates?.includes(sunday))
+                  .map((u) => (
+                    <li key={u.name}>{u.name}</li>
+                  ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function getSundaysInMonth() {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  const sundays = [];
+
+  for (let i = 1; i <= 31; i++) {
+    const d = new Date(year, month, i);
+    if (d.getMonth() !== month) break;
+    if (d.getDay() === 0) {
+      sundays.push(d.toLocaleDateString());
+    }
+  }
+  return sundays;
+}
